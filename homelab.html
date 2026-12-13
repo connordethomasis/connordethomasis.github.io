@@ -148,7 +148,7 @@
                             <div class="lab-vital"><dt>Hypervisor</dt><dd>Proxmox VE</dd></div>
                             <div class="lab-vital"><dt>CPU</dt><dd>Xeon E5-2680 v4</dd></div>
                             <div class="lab-vital"><dt>Memory</dt><dd>24 GB ECC · 6 of 8 slots</dd></div>
-                            <div class="lab-vital"><dt>Storage</dt><dd>256 GB SSD + 2 × 2 TB ZFS mirror</dd></div>
+                            <div class="lab-vital"><dt>Storage</dt><dd>256 GB SSD + 2 × 2 TB ZFS mirror + 3 TB file drive</dd></div>
                             <div class="lab-vital"><dt>Power</dt><dd>490 W UPS · NUT</dd></div>
                             <div class="lab-vital"><dt>Domain</dt><dd>lab.local</dd></div>
                         </dl>
@@ -256,8 +256,13 @@
                             <tr><th scope="row">Data integrity</th><td>Monthly scrub · SMART long test · ZED email alerts <span class="status status-wip flag">verify</span>
                                 <small>Given the age of the drives, confirm the scrub cron covers gaia and that a degraded-pool
                                     email actually sends.</small></td></tr>
+                            <tr><th scope="row">File-drop drive</th><td><span class="mono">3 TB WD Purple (WD30PURX)</span> · ext4 · USB dock <span class="status status-wip flag">move to SATA</span>
+                                <small>Serves the remote file drop below. A USB dock can drop out mid-write, so it moves to an
+                                    internal SATA port, mounted by UUID so nothing else changes.</small></td></tr>
+                            <tr><th scope="row">Backup target</th><td>Second drive, 3 TB or larger <span class="status status-wip flag">planned</span>
+                                <small>Nightly copy of the file drop, with deleted files kept for 30 days.</small></td></tr>
                             <tr><th scope="row">Highest-value upgrade</th><td>1 TB NVMe on a PCIe adapter <span class="status status-wip flag">planned</span>
-                                <small>Boot stays on the SATA SSD and guest disks move to NVMe — the single best ~$80 in the build.</small></td></tr>
+                                <small>Boot stays on the SATA SSD for reliability and guest disks move to NVMe.</small></td></tr>
                         </table>
                     </div></div></div>
                 </article>
@@ -384,6 +389,52 @@
                         </p>
                     </div></div></div>
                 </article>
+
+                <!-- File service -->
+                <article class="card sys">
+                    <button class="sys-head" type="button" aria-expanded="false" aria-controls="sys-nas">
+                        <span class="sys-code" aria-hidden="true">NAS</span>
+                        <span><span class="sys-title">Remote file drop</span><span class="sys-sub">Unprivileged LXC · Tailscale only · no forwarded ports</span></span>
+                        <span class="sys-stat">
+                            <span class="status status-wip"><span class="dot" aria-hidden="true"></span>Migrating</span>
+                            <i class="fa-solid fa-chevron-right sys-caret" aria-hidden="true"></i>
+                        </span>
+                    </button>
+
+                    <div class="sys-body-wrap"><div class="sys-body-inner"><div class="sys-body" id="sys-nas">
+                        <table class="spec">
+                            <tr><th scope="row">Purpose</th><td>Lets an invited person on another network send files to the host
+                                <small>A side service on atlas, separate from the detection loop. Receiving files was the
+                                    requirement; sending them back is optional.</small></td></tr>
+                            <tr><th scope="row">Container</th><td>Unprivileged Debian 12 LXC · drive bind-mounted in <span class="status status-done flag">operational</span>
+                                <small>Container root maps to an unprivileged host UID, so a compromise of the service has no
+                                    real root on the host.</small></td></tr>
+                            <tr><th scope="row">Exposure</th><td>Tailscale (WireGuard) node share · nothing open on the home router <span class="status status-done flag">operational</span>
+                                <small>The service binds to the tailnet address only, so it is unreachable from the home LAN
+                                    and the internet.</small></td></tr>
+                            <tr><th scope="row">Fail-safe mounts</th><td><span class="mono">nofail</span> · <span class="mono">chattr +i</span> on the empty mount point <span class="status status-done flag">set</span>
+                                <small>If the drive is missing at boot, writes fail visibly instead of silently filling the
+                                    host's root disk — a failure found the hard way and closed off.</small></td></tr>
+                            <tr><th scope="row">Cold-boot start</th><td>systemd waits for the tailnet address before binding <span class="status status-done flag">fixed</span>
+                                <small>The service used to exit on every cold boot because the address did not exist yet.</small></td></tr>
+                            <tr><th scope="row">Software risk</th><td>FileBrowser → SFTPGo <span class="status status-wip flag">planned</span>
+                                <small>FileBrowser is archived and gets no security fixes. SFTPGo adds per-user folders, quotas,
+                                    upload-without-delete permissions and resumable SFTP, under its own non-root account.</small></td></tr>
+                            <tr><th scope="row">Least privilege</th><td>Tailscale grant: shared users reach the file ports only <span class="status status-wip flag">planned</span>
+                                <small>A shared node exposes every port by default, and the default <span class="mono">*</span> rule
+                                    includes shared users, so that rule is narrowed to my own devices as well.</small></td></tr>
+                            <tr><th scope="row">Resilience</th><td>Internal SATA · nightly <span class="mono">rsync</span> backup · <span class="mono">smartd</span> alerts <span class="status status-wip flag">planned</span>
+                                <small>Off the USB dock first, then a second drive with a guarded backup script that refuses to
+                                    run unless both drives are mounted.</small></td></tr>
+                        </table>
+
+                        <p class="note">
+                            Built and debugged across seventeen logged issues, from bind mounts silently writing to the
+                            wrong disk to login tokens expiring mid-upload. The <b>migration runbook</b> turns that log into
+                            a phased, tested plan.
+                        </p>
+                    </div></div></div>
+                </article>
             </section>
 
             <!-- Expansion -->
@@ -424,24 +475,32 @@
                         <li class="slot">
                             <span class="slot-label">Drive bays</span>
                             <span class="meter" aria-hidden="true">
-                                <span class="pip pip-used"></span><span class="pip pip-used"></span>
+                                <span class="pip pip-used"></span><span class="pip pip-used"></span><span class="pip pip-free"></span>
                             </span>
-                            <span class="meta">2 of 2 used · pool full</span>
+                            <span class="meta">2 of 3 used · file drop to SATA</span>
                         </li>
                         <li class="slot">
                             <span class="slot-label">UPS load</span>
                             <span class="meter" aria-hidden="true">
                                 <span class="pip pip-used"></span><span class="pip pip-free"></span><span class="pip pip-free"></span>
                                 <span class="pip pip-free"></span><span class="pip pip-free"></span><span class="pip pip-free"></span>
-                                <span class="pip pip-free"></span>
                             </span>
                             <span class="meta">~17% · tower only</span>
+                        </li>
+                        <li class="note">
+                            <i>
+                            Notes: 
+                            Able to squeeze third bay slot by taping boot SSD to the optical bay 
+                            where the file drop drive can sit in a 5.25 inch to 3.5 inch adapter.
+                            </i>
                         </li>
                     </ul>
 
                     <p class="note">
-                        Priority order: <b>NVMe</b> to relieve the SSD bottleneck, <b>RAM to 128 GB</b> to run the whole
-                        stack at once, a <b>second NIC and managed switch</b> for a cleaner VLAN topology, then a
+                        Priority order: 
+                        <b>NVMe</b> to relieve the SSD bottleneck, 
+                        <b>RAM to 128 GB</b> to run the whole stack at once, a 
+                        <b>second NIC and managed switch</b> for a cleaner VLAN topology, then a
                         <b>GPU</b> for an LLM lab at up to 24 GB VRAM.
                     </p>
 
@@ -466,7 +525,7 @@
                     <span aria-hidden="true">·</span>
                     <a href="mailto:connor.dethomasis@outlook.com">connor.dethomasis@outlook.com</a>
                 </p>
-                <p class="footer-note">Living document — last updated 29 Aug 2026.</p>
+                <p class="footer-note">Living document — last updated 13 Dec 2026.</p>
             </div>
         </footer>
 
